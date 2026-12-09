@@ -5,7 +5,7 @@
   <!-- viewport-fit=cover：讓畫面延伸到 iPhone 瀏海與底部橫條，再用 safe-area 留邊 -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#14202c">
-  <title>一水千田｜卡牌 AR 輔助提示</title>
+  <title>一水千田｜功能卡 AR</title>
   <link rel="stylesheet" href="./style.css">
 
   <!-- iOS Safari 16.4 以前不支援 importmap；這支 polyfill 只在瀏覽器不支援時才會作用 -->
@@ -30,28 +30,48 @@
 <body>
   <!-- MindAR 會在這裡放入相機畫面（video）與 3D 畫布（canvas） -->
   <div id="ar-container"></div>
+  <!-- 不開相機看提示時的背景 -->
+  <div id="plain-bg" hidden><img id="plain-card" alt=""></div>
 
   <!-- 掃描引導框：相機開啟但還沒掃到卡牌時顯示 -->
   <div id="scan-guide" hidden>
     <div class="scan-frame"><i></i><i></i><i></i><i></i></div>
-    <p>請將鏡頭對準要查詢的卡牌</p>
+    <p id="scan-text">請將鏡頭對準功能卡</p>
+    <div id="scan-tips" hidden>
+      <ul>
+        <li>光線充足，避開燈光反光</li>
+        <li>把卡平放在桌上，整張都在畫面裡</li>
+        <li>手機離卡約 20～40 公分，拿穩不要晃</li>
+      </ul>
+      <button id="btn-tips-pick" class="ghost small" type="button">還是掃不到？直接選卡看提示</button>
+    </div>
   </div>
 
-  <!-- 右上角：重新掃描 -->
-  <button id="btn-reset" class="chip chip-top" type="button" hidden>重新掃描</button>
+  <!-- 上方：收藏（左）／重新掃描（右） -->
+  <div id="topbar" hidden>
+    <div class="top-left">
+      <button id="btn-saved" class="chip" type="button">☆ 收藏 <b id="saved-count">0</b></button>
+    </div>
+    <button id="btn-reset" class="chip" type="button">重新掃描</button>
+  </div>
+
+  <!-- 桌機試看模式的控制列（網址加 ?demo 才會出現） -->
+  <div id="demo-bar" hidden></div>
 
   <!-- 下方：重播按鈕＋對話框（疊在一起，對話框收起時重播按鈕會自動往下靠） -->
   <div id="bottom-stack">
-    <button id="btn-replay" class="chip" type="button" hidden>重播示範</button>
+    <button id="btn-replay" class="chip" type="button" hidden>再看一次</button>
 
     <section id="dialogue" hidden aria-live="polite">
       <div class="dlg-head">
-        <img id="dlg-portrait" alt="" hidden>
         <span id="dlg-name" class="name-tag"></span>
+        <span id="dlg-role" class="role"></span>
+        <button id="dlg-collect" class="ghost small collect" type="button" aria-pressed="false">☆ 收藏</button>
       </div>
+      <p id="dlg-card" class="dlg-card"></p>
       <p id="dlg-line"></p>
       <div class="dlg-actions">
-        <button id="dlg-close" class="ghost" type="button">收起提示</button>
+        <button id="dlg-close" class="ghost" type="button">收起</button>
         <button id="dlg-next" class="primary small" type="button">下一句</button>
       </div>
     </section>
@@ -60,22 +80,48 @@
   <!-- 初始啟動畫面：行動瀏覽器必須由使用者點擊後，才能啟動相機與音效 -->
   <div id="start-screen" class="overlay">
     <div class="card-box">
-      <p class="eyebrow">一水千田・卡牌提示</p>
-      <h1>看不懂卡牌時，掃一下</h1>
-      <p>歷史人物會站到卡牌上，示範容易搞錯的規則。<br>不用這個網頁，桌遊也能完整遊玩。</p>
-      <button id="btn-start" class="primary" type="button">開啟 AR 輔助掃描</button>
-      <p class="note">需要使用相機。影像只在手機上辨識，不會上傳。</p>
+      <p class="eyebrow">一水千田・功能卡 AR</p>
+      <h1 id="start-title">抽到功能卡時，掃一下</h1>
+      <p id="start-text">對準功能卡，歷史人物會站上卡牌，<br>告訴你這張卡怎麼用。卡面已印有效果，不掃也能玩。</p>
+      <button id="btn-start" class="primary" type="button">開啟相機掃描</button>
+      <button id="btn-text-only" class="ghost" type="button">不開相機，直接選卡看提示</button>
+      <p id="start-note" class="note">需要使用相機。影像只在手機上辨識，不會上傳。</p>
       <p id="inapp-hint" class="warn" hidden></p>
     </div>
   </div>
 
-  <div id="loading" class="overlay" hidden><p>相機啟動中…</p></div>
+  <!-- 收藏清單：玩完再到網站看完整故事 -->
+  <div id="saved-panel" class="overlay sheet" hidden role="dialog" aria-modal="true" aria-labelledby="saved-title">
+    <div class="sheet-box">
+      <div class="sheet-head">
+        <h2 id="saved-title">收藏清單</h2>
+        <button id="saved-close" class="ghost" type="button">關閉</button>
+      </div>
+      <p class="note">遊戲玩完了嗎？點「到網站看」，認識功能卡上的歷史人物與大圳的故事。</p>
+      <div id="saved-list"></div>
+    </div>
+  </div>
+
+  <!-- 選卡清單：不開相機或掃不到時，直接看提示 -->
+  <div id="picker-panel" class="overlay sheet" hidden role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="sheet-box">
+      <div class="sheet-head">
+        <h2 id="picker-title">你拿到哪一張功能卡？</h2>
+        <button id="picker-close" class="ghost" type="button">關閉</button>
+      </div>
+      <div id="picker-list"></div>
+      <button id="picker-camera" class="ghost small" type="button">改用相機掃描</button>
+    </div>
+  </div>
+
+  <div id="loading" class="overlay" hidden><p>載入中…</p></div>
 
   <div id="error-screen" class="overlay" hidden>
     <div class="card-box">
       <h1>無法開啟 AR</h1>
       <p id="error-msg"></p>
       <button id="btn-retry" class="primary" type="button">重新整理</button>
+      <button id="btn-error-text" class="ghost" type="button">不開相機，直接選卡看提示</button>
     </div>
   </div>
 
